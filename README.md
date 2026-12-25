@@ -10,7 +10,7 @@ Industry-specific behavior belongs in [numou-construction](https://github.com/an
 
 Finance, Workforce, Document, Asset, Identity, Security and other shared capabilities remain with their canonical Numou owners. Integrate through public contracts and versioned events; do not duplicate their models or persistence.
 
-Before changing domain boundaries, follow the ownership rules above: Project remains neutral; industry-specific behavior belongs in its own repository; shared capabilities remain with canonical owners.
+Before changing domain boundaries, follow the ownership rules above. Extension authors must also follow [Project Extension SPI v1](docs/architecture/PROJECT-EXTENSION-SPI.md).
 
 ## Modules
 - project-domain: domain model and invariants.
