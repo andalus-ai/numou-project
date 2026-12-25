@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.HashSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
@@ -75,14 +76,33 @@ public final class TenantScopedInMemoryProjectTaskRepository implements TenantSc
         });
     }
 
+    /**
+     * Walk the proposed parent chain before writing. Besides rejecting a
+     * direct self-parent, this prevents an update from closing an indirect
+     * cycle (A -> B -> ... -> A). The visited set also fails closed if
+     * pre-existing/corrupt data already contains a cycle.
+     *
+     * <p>This is an in-memory validation only; concurrent writes require an
+     * atomic transaction/locking strategy in a durable adapter.</p>
+     */
     private void validateParent(TenantId tenantId, ProjectTask task) {
-        if (task.parentTaskId() == null) return;
-        if (task.parentTaskId().equals(task.id())) {
-            throw new IllegalArgumentException("Task cannot be its own parent");
-        }
-        var parent = tasks.get(new TaskKey(tenantId, task.parentTaskId()));
-        if (parent == null || !parent.projectId().equals(task.projectId())) {
-            throw new IllegalArgumentException("Parent task is not available in the same tenant and project");
+        var nextParentId = task.parentTaskId();
+        var visited = new java.util.HashSet<ProjectTaskId>();
+
+        while (nextParentId != null) {
+            if (nextParentId.equals(task.id())) {
+                throw new IllegalArgumentException("Task hierarchy cannot contain a cycle");
+            }
+            if (!visited.add(nextParentId)) {
+                throw new IllegalStateException("Existing task hierarchy contains a cycle");
+            }
+
+            var parent = tasks.get(new TaskKey(tenantId, nextParentId));
+            if (parent == null || !parent.projectId().equals(task.projectId())) {
+                throw new IllegalArgumentException(
+                        "Parent task is not available in the same tenant and project");
+            }
+            nextParentId = parent.parentTaskId();
         }
     }
 
