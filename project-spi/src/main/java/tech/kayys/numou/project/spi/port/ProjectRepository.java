@@ -9,23 +9,21 @@ import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Persistence port for the {@link Project} aggregate root.
+ * Legacy identifier-only persistence port for the Project aggregate.
  *
- * This simply specialises the Foundation {@link Repository} contract,
- * so the application layer never depends on Hibernate, JPA or any
- * other storage technology. Implementations live in
- * {@code numou-project-adapter} (in-memory today, JPA/Postgres
- * later) without touching the domain.
+ * <p>This contract is retained for source compatibility and single-tenant or
+ * isolated test adapters. It is not safe as a production multi-tenant access
+ * boundary. New multi-tenant application wiring must use
+ * {@link TenantScopedProjectRepository} and must not expose this port directly
+ * to tenant-facing handlers.</p>
  */
-public interface ProjectRepository
-        extends Repository<Project, ProjectId> {
+@Deprecated(forRemoval = false)
+public interface ProjectRepository extends Repository<Project, ProjectId> {
 
     /**
-     * Looks a project up by its human-readable business key.
-     *
-     * Tenant scoping is deliberately not part of this signature: the
-     * tenant belongs to the runtime context (adapter), not to the
-     * domain contract.
+     * Legacy unscoped business-key lookup. Prefer
+     * {@link TenantScopedProjectRepository#findByNumber} for tenant-owned data.
      */
+    @Deprecated(forRemoval = false)
     CompletionStage<Optional<Project>> findByNumber(ProjectNumber number);
 }

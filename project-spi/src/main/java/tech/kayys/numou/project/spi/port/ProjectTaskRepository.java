@@ -9,14 +9,16 @@ import java.util.List;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Persistence port for project tasks.
+ * Legacy identifier-only persistence port for generic project tasks.
  *
- * Tasks are their own aggregate roots, linked to the project by
- * identifier - which is why they get their own repository instead
- * of being loaded through the Project aggregate.
+ * <p>Retained for source compatibility and isolated test adapters. It is not
+ * safe as a production multi-tenant access boundary. New multi-tenant
+ * application wiring must use {@link TenantScopedProjectTaskRepository}.</p>
  */
-public interface ProjectTaskRepository
-        extends Repository<ProjectTask, ProjectTaskId> {
+@Deprecated(forRemoval = false)
+public interface ProjectTaskRepository extends Repository<ProjectTask, ProjectTaskId> {
 
+    /** Legacy unscoped listing. Prefer the tenant-explicit counterpart. */
+    @Deprecated(forRemoval = false)
     CompletionStage<List<ProjectTask>> findByProjectId(ProjectId projectId);
 }
