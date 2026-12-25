@@ -1,0 +1,95 @@
+package tech.kayys.numou.project.adapter.memory;
+
+import org.junit.jupiter.api.Test;
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
+import tech.kayys.numou.project.domain.project.Project;
+import tech.kayys.numou.project.domain.project.ProjectId;
+import tech.kayys.numou.project.domain.project.ProjectNumber;
+import tech.kayys.numou.project.domain.project.ProjectType;
+import tech.kayys.numou.project.domain.task.ProjectTask;
+import tech.kayys.numou.project.domain.task.ProjectTaskId;
+import tech.kayys.numou.project.domain.task.TaskNumber;
+import tech.kayys.numou.project.domain.task.TaskPriority;
+import tech.kayys.numou.project.domain.task.TaskType;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TenantScopedInMemoryRepositoriesTest {
+
+    private static final TenantId TENANT_A = TenantId.of(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    private static final TenantId TENANT_B = TenantId.of(UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"));
+
+    private static Project project(ProjectId id, String number) {
+        return Project.create(id, ProjectNumber.of(number), "Shared project", ProjectType.CAPITAL_CIP, null);
+    }
+
+    private static ProjectTask task(ProjectTaskId id, ProjectId projectId, String number) {
+        return ProjectTask.create(
+                id, projectId, null, null, null, TaskNumber.of(number),
+                "Shared task", null, TaskType.WORK, TaskPriority.NORMAL, null
+        );
+    }
+
+    @Test
+    void projectIdAndBusinessKeyAreScopedByTenant() {
+        var repository = new TenantScopedInMemoryProjectRepository();
+        var id = ProjectId.generate();
+        var a = project(id, "PRJ-001");
+        var b = project(id, "PRJ-001");
+
+        repository.save(TENANT_A, a).toCompletableFuture().join();
+        repository.save(TENANT_B, b).toCompletableFuture().join();
+
+        assertEquals(a, repository.findById(TENANT_A, id).toCompletableFuture().join().orElseThrow());
+        assertEquals(b, repository.findById(TENANT_B, id).toCompletableFuture().join().orElseThrow());
+        assertTrue(repository.findById(TenantId.generate(), id).toCompletableFuture().join().isEmpty());
+        assertTrue(repository.findByNumber(TENANT_B, ProjectNumber.of("PRJ-001")).toCompletableFuture().join().isPresent());
+    }
+
+    @Test
+    void projectNumberIsUniqueWithinTenantButReusableAcrossTenants() {
+        var repository = new TenantScopedInMemoryProjectRepository();
+        repository.save(TENANT_A, project(ProjectId.generate(), "PRJ-002")).toCompletableFuture().join();
+        repository.save(TENANT_B, project(ProjectId.generate(), "PRJ-002")).toCompletableFuture().join();
+
+        assertThrows(IllegalStateException.class, () ->
+                repository.save(TENANT_A, project(ProjectId.generate(), "PRJ-002"))
+                        .toCompletableFuture().join());
+    }
+
+    @Test
+    void deleteOnlyAffectsTheSelectedTenant() {
+        var repository = new TenantScopedInMemoryProjectRepository();
+        var id = ProjectId.generate();
+        repository.save(TENANT_A, project(id, "PRJ-003")).toCompletableFuture().join();
+        repository.save(TENANT_B, project(id, "PRJ-003")).toCompletableFuture().join();
+
+        repository.deleteById(TENANT_A, id).toCompletableFuture().join();
+
+        assertTrue(repository.findById(TENANT_A, id).toCompletableFuture().join().isEmpty());
+        assertTrue(repository.findById(TENANT_B, id).toCompletableFuture().join().isPresent());
+    }
+
+    @Test
+    void taskLookupListingAndDeleteAreTenantScoped() {
+        var repository = new TenantScopedInMemoryProjectTaskRepository();
+        var projectId = ProjectId.generate();
+        var taskId = ProjectTaskId.newId();
+        var a = task(taskId, projectId, "TSK-1");
+        var b = task(taskId, projectId, "TSK-1");
+
+        repository.save(TENANT_A, a).toCompletableFuture().join();
+        repository.save(TENANT_B, b).toCompletableFuture().join();
+
+        assertTrue(repository.findById(TENANT_A, taskId).toCompletableFuture().join().isPresent());
+        assertTrue(repository.findById(TenantId.generate(), taskId).toCompletableFuture().join().isEmpty());
+        assertEquals(1, repository.findByProjectId(TENANT_A, projectId).toCompletableFuture().join().size());
+        assertEquals(1, repository.findByProjectId(TENANT_B, projectId).toCompletableFuture().join().size());
+
+        repository.deleteById(TENANT_A, taskId).toCompletableFuture().join();
+        assertTrue(repository.findById(TENANT_A, taskId).toCompletableFuture().join().isEmpty());
+        assertTrue(repository.findById(TENANT_B, taskId).toCompletableFuture().join().isPresent());
+    }
+}
