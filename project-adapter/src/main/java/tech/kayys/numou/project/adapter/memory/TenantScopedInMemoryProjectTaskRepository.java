@@ -4,6 +4,7 @@ import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import tech.kayys.numou.project.domain.project.ProjectId;
 import tech.kayys.numou.project.domain.task.ProjectTask;
 import tech.kayys.numou.project.domain.task.ProjectTaskId;
+import tech.kayys.numou.project.spi.port.TenantScopedProjectRepository;
 import tech.kayys.numou.project.spi.port.TenantScopedProjectTaskRepository;
 
 import java.util.Comparator;
@@ -17,20 +18,31 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Tenant-keyed in-memory task implementation for tests and local development.
- * It is not a durable or production database adapter.
+ * A task is accepted only when its owning project is visible in the same tenant.
+ * This adapter is not durable or suitable for production persistence.
  */
 public final class TenantScopedInMemoryProjectTaskRepository implements TenantScopedProjectTaskRepository {
 
     private record TaskKey(TenantId tenantId, ProjectTaskId taskId) {}
 
+    private final TenantScopedProjectRepository projects;
     private final Map<TaskKey, ProjectTask> tasks = new ConcurrentHashMap<>();
+
+    public TenantScopedInMemoryProjectTaskRepository(TenantScopedProjectRepository projects) {
+        this.projects = Objects.requireNonNull(projects, "projects cannot be null");
+    }
 
     @Override
     public CompletionStage<ProjectTask> save(TenantId tenantId, ProjectTask task) {
         Objects.requireNonNull(tenantId, "tenantId cannot be null");
         Objects.requireNonNull(task, "task cannot be null");
-        tasks.put(new TaskKey(tenantId, task.id()), task);
-        return CompletableFuture.completedFuture(task);
+        return projects.findById(tenantId, task.projectId()).thenApply(project -> {
+            if (project.isEmpty()) {
+                throw new IllegalArgumentException("Task project is not available in tenant");
+            }
+            tasks.put(new TaskKey(tenantId, task.id()), task);
+            return task;
+        });
     }
 
     @Override
