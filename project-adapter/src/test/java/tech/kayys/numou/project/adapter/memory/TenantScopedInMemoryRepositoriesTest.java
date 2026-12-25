@@ -39,6 +39,14 @@ class TenantScopedInMemoryRepositoriesTest {
         );
     }
 
+    private static ProjectTask taskWithParent(
+            ProjectTaskId id, ProjectId projectId, String number, ProjectTaskId parentId) {
+        return ProjectTask.create(
+                id, projectId, null, null, parentId, TaskNumber.of(number),
+                "Shared task", null, TaskType.WORK, TaskPriority.NORMAL, null
+        );
+    }
+
     @Test
     void projectIdAndBusinessKeyAreScopedByTenant() {
         var repository = new TenantScopedInMemoryProjectRepository();
@@ -102,9 +110,35 @@ class TenantScopedInMemoryRepositoriesTest {
     }
 
     @Test
+    void taskParentChainRejectsIndirectCyclesAndAllowsAcyclicUpdates() {
+        var projectRepository = new TenantScopedInMemoryProjectRepository();
+        var taskRepository = new TenantScopedInMemoryProjectTaskRepository(
+                projectRepository,
+                new TenantScopedInMemoryProjectPhaseRepository(),
+                new TenantScopedInMemoryProjectMilestoneRepository());
+        var projectId = ProjectId.generate();
+        projectRepository.save(TENANT_A, project(projectId, "PRJ-HIERARCHY")).toCompletableFuture().join();
+
+        var rootId = ProjectTaskId.newId();
+        var childId = ProjectTaskId.newId();
+        var root = task(rootId, projectId, "TSK-ROOT");
+        taskRepository.save(TENANT_A, root).toCompletableFuture().join();
+
+        var child = taskWithParent(childId, projectId, "TSK-CHILD", rootId);
+        taskRepository.save(TENANT_A, child).toCompletableFuture().join();
+
+        var cycleClosingRoot = taskWithParent(rootId, projectId, "TSK-ROOT", childId);
+        assertThrows(IllegalArgumentException.class, () ->
+                taskRepository.save(TENANT_A, cycleClosingRoot).toCompletableFuture().join());
+
+        assertEquals(rootId, taskRepository.findById(TENANT_A, childId)
+                .toCompletableFuture().join().orElseThrow().parentTaskId());
+    }
+
+    @Test
     void taskCannotReferenceProjectFromAnotherTenantOrMissingProject() {
         var projectRepository = new TenantScopedInMemoryProjectRepository();
-        var taskRepository = new TenantScopedInMemoryProjectTaskRepository(projectRepository);
+        var taskRepository = new TenantScopedInMemoryProjectTaskRepository(projectRepository, new TenantScopedInMemoryProjectPhaseRepository(), new TenantScopedInMemoryProjectMilestoneRepository());
         var projectId = ProjectId.generate();
         projectRepository.save(TENANT_A, project(projectId, "PRJ-ONLY-A")).toCompletableFuture().join();
 
