@@ -25,3 +25,6 @@ This is a Maven multi-module project. Use the Numou parent/platform versions con
 
 ## Consolidation policy
 Do not move or delete code based only on package names. Audit consumers, persistence, migrations, events, APIs and tests first. Preserve tenant isolation, idempotency, revision history and compatibility. A Maven coordinate is not proof of publication or external resolvability.
+
+
+See [M03 Project–Construction ownership audit](docs/architecture/M03-PROJECT-CONSTRUCTION-OWNERSHIP-AUDIT.md) before changing commercial, cost or construction-specific capabilities.
