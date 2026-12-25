@@ -6,6 +6,13 @@ import tech.kayys.numou.project.domain.project.Project;
 import tech.kayys.numou.project.domain.project.ProjectId;
 import tech.kayys.numou.project.domain.project.ProjectNumber;
 import tech.kayys.numou.project.domain.project.ProjectType;
+import tech.kayys.numou.project.domain.phase.ProjectPhase;
+import tech.kayys.numou.project.domain.phase.ProjectPhaseId;
+import tech.kayys.numou.project.domain.phase.PhaseType;
+import tech.kayys.numou.project.domain.milestone.ProjectMilestone;
+import tech.kayys.numou.project.domain.milestone.ProjectMilestoneId;
+import tech.kayys.numou.project.domain.milestone.MilestoneType;
+import java.time.LocalDate;
 import tech.kayys.numou.project.domain.task.ProjectTask;
 import tech.kayys.numou.project.domain.task.ProjectTaskId;
 import tech.kayys.numou.project.domain.task.TaskNumber;
@@ -75,7 +82,7 @@ class TenantScopedInMemoryRepositoriesTest {
     @Test
     void taskLookupListingAndDeleteAreTenantScopedAndRequireSameTenantProject() {
         var projectRepository = new TenantScopedInMemoryProjectRepository();
-        var taskRepository = new TenantScopedInMemoryProjectTaskRepository(projectRepository);
+        var taskRepository = new TenantScopedInMemoryProjectTaskRepository(projectRepository, new TenantScopedInMemoryProjectPhaseRepository(), new TenantScopedInMemoryProjectMilestoneRepository());
         var projectId = ProjectId.generate();
         var taskId = ProjectTaskId.newId();
         projectRepository.save(TENANT_A, project(projectId, "PRJ-TASK")).toCompletableFuture().join();
