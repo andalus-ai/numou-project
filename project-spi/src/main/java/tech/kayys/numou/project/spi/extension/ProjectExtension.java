@@ -1,13 +1,17 @@
 package tech.kayys.numou.project.spi.extension;
 
+import java.util.Collection;
+
 /**
- * Marker contract implemented by an industry module that contributes
- * capabilities to Numou Project.
+ * Registration contract implemented by optional Project extensions.
  *
- * Implementations describe their extension only. Business behavior,
- * persistence and lifecycle remain owned by the contributing module.
+ * Implementations describe specialist types only. They own their specialist
+ * aggregates, persistence and application services; Project Core must not
+ * depend on an extension implementation.
  */
 public interface ProjectExtension {
 
     ProjectExtensionDescriptor descriptor();
+
+    Collection<WorkItemTypeDescriptor> workItemTypes();
 }
