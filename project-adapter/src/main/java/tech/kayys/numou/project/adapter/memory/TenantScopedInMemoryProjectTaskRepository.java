@@ -1,0 +1,73 @@
+package tech.kayys.numou.project.adapter.memory;
+
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
+import tech.kayys.numou.project.domain.project.ProjectId;
+import tech.kayys.numou.project.domain.task.ProjectTask;
+import tech.kayys.numou.project.domain.task.ProjectTaskId;
+import tech.kayys.numou.project.spi.port.TenantScopedProjectTaskRepository;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Tenant-keyed in-memory task implementation for tests and local development.
+ * It is not a durable or production database adapter.
+ */
+public final class TenantScopedInMemoryProjectTaskRepository implements TenantScopedProjectTaskRepository {
+
+    private record TaskKey(TenantId tenantId, ProjectTaskId taskId) {}
+
+    private final Map<TaskKey, ProjectTask> tasks = new ConcurrentHashMap<>();
+
+    @Override
+    public CompletionStage<ProjectTask> save(TenantId tenantId, ProjectTask task) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(task, "task cannot be null");
+        tasks.put(new TaskKey(tenantId, task.id()), task);
+        return CompletableFuture.completedFuture(task);
+    }
+
+    @Override
+    public CompletionStage<Optional<ProjectTask>> findById(TenantId tenantId, ProjectTaskId taskId) {
+        return CompletableFuture.completedFuture(Optional.ofNullable(tasks.get(new TaskKey(
+                Objects.requireNonNull(tenantId, "tenantId cannot be null"),
+                Objects.requireNonNull(taskId, "taskId cannot be null")
+        ))));
+    }
+
+    @Override
+    public CompletionStage<Boolean> existsById(TenantId tenantId, ProjectTaskId taskId) {
+        return CompletableFuture.completedFuture(tasks.containsKey(new TaskKey(
+                Objects.requireNonNull(tenantId, "tenantId cannot be null"),
+                Objects.requireNonNull(taskId, "taskId cannot be null")
+        )));
+    }
+
+    @Override
+    public CompletionStage<List<ProjectTask>> findByProjectId(TenantId tenantId, ProjectId projectId) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(projectId, "projectId cannot be null");
+        var found = tasks.entrySet().stream()
+                .filter(entry -> entry.getKey().tenantId().equals(tenantId))
+                .map(Map.Entry::getValue)
+                .filter(task -> task.projectId().equals(projectId))
+                .sorted(Comparator.comparing(task -> task.taskNumber().value()))
+                .toList();
+        return CompletableFuture.completedFuture(found);
+    }
+
+    @Override
+    public CompletionStage<Void> deleteById(TenantId tenantId, ProjectTaskId taskId) {
+        tasks.remove(new TaskKey(
+                Objects.requireNonNull(tenantId, "tenantId cannot be null"),
+                Objects.requireNonNull(taskId, "taskId cannot be null")
+        ));
+        return CompletableFuture.completedFuture(null);
+    }
+}
