@@ -110,7 +110,7 @@ class TenantScopedInMemoryRepositoriesTest {
     }
 
     @Test
-    void taskParentChainRejectsIndirectCyclesAndAllowsAcyclicUpdates() {
+    void taskParentChainRejectsIndirectCycles() {
         var projectRepository = new TenantScopedInMemoryProjectRepository();
         var taskRepository = new TenantScopedInMemoryProjectTaskRepository(
                 projectRepository,
