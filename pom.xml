@@ -8,15 +8,15 @@
 
     <parent>
         <groupId>tech.kayys.numou</groupId>
-        <artifactId>numou-framework</artifactId>
+        <artifactId>numou-parent</artifactId>
         <version>0.1.0-SNAPSHOT</version>
-        <relativePath>../core/framework/pom.xml</relativePath>
+        <relativePath/>
     </parent>
 
     <artifactId>numou-project</artifactId>
     <packaging>pom</packaging>
     <name>Numou Project</name>
-    <description>Project capability following domain, application, SPI and adapter boundaries.</description>
+    <description>Industry-neutral project and portfolio management capability for the Numou ecosystem.</description>
 
     <modules>
         <module>project-domain</module>
