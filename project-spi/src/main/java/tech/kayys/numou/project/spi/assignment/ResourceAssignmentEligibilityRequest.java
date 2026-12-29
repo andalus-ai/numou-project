@@ -14,7 +14,7 @@ import java.util.UUID;
  */
 public record ResourceAssignmentEligibilityRequest(
         TenantId tenantId,
-        UUID actorId,
+        String actorId,
         ProjectId projectId,
         ProjectTaskId taskId,
         ResourceType resourceType,
@@ -24,6 +24,9 @@ public record ResourceAssignmentEligibilityRequest(
     public ResourceAssignmentEligibilityRequest {
         Objects.requireNonNull(tenantId, "tenantId cannot be null");
         Objects.requireNonNull(actorId, "actorId cannot be null");
+        if (actorId.isBlank()) {
+            throw new IllegalArgumentException("actorId cannot be blank");
+        }
         Objects.requireNonNull(projectId, "projectId cannot be null");
         Objects.requireNonNull(taskId, "taskId cannot be null");
         Objects.requireNonNull(resourceType, "resourceType cannot be null");
