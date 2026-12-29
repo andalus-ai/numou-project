@@ -87,7 +87,7 @@ class AssignTaskResourceServiceTest {
     }
 
     private static AssignTaskResourceCommand command(ProjectId projectId, ProjectTaskId taskId) {
-        return new AssignTaskResourceCommand(projectId, taskId, ResourceType.EMPLOYEE,
+        return new AssignTaskResourceCommand(UUID.randomUUID(), projectId, taskId, ResourceType.EMPLOYEE,
                 UUID.randomUUID(), "Reviewer", 4.0);
     }
 
@@ -125,6 +125,7 @@ class AssignTaskResourceServiceTest {
             saved.add(assignment);
             return CompletableFuture.completedFuture(assignment);
         }
+        @Override public CompletionStage<TaskAssignment> saveIdempotently(TenantId tenant, UUID key, TaskAssignment assignment) { return save(tenant, assignment); }
         @Override public CompletionStage<Optional<TaskAssignment>> findById(TenantId tenant, TaskAssignmentId id) {
             return CompletableFuture.completedFuture(saved.stream().filter(a -> a.id().equals(id)).findFirst());
         }
