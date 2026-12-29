@@ -52,8 +52,12 @@ public final class TenantScopedInMemoryTaskDependencyRepository
                                 "Both dependency tasks must belong to the same tenant and project");
                     }
                     synchronized (this) {
+                        var key = new DependencyKey(tenantId, dependency.id());
+                        if (dependencies.containsKey(key)) {
+                            throw new IllegalArgumentException("Task dependency id already exists in tenant");
+                        }
                         validateEdge(tenantId, dependency);
-                        dependencies.put(new DependencyKey(tenantId, dependency.id()), dependency);
+                        dependencies.put(key, dependency);
                     }
                     return dependency;
                 });
