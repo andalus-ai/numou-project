@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,6 +27,12 @@ public final class TenantScopedInMemoryTaskAssignmentRepository
 
     private final TenantScopedProjectTaskRepository tasks;
     private final Map<AssignmentKey, TaskAssignment> assignments = new ConcurrentHashMap<>();
+    private record CommandKey(TenantId tenantId, UUID idempotencyKey) {}
+    private record Intent(ProjectTaskId taskId, tech.kayys.numou.project.domain.project.ProjectId projectId,
+            tech.kayys.numou.project.domain.task.ResourceType resourceType, UUID resourceId,
+            String role, Double plannedHours) {}
+    private record CommandResult(Intent intent, TaskAssignment assignment) {}
+    private final Map<CommandKey, CommandResult> commandResults = new ConcurrentHashMap<>();
 
     public TenantScopedInMemoryTaskAssignmentRepository(TenantScopedProjectTaskRepository tasks) {
         this.tasks = Objects.requireNonNull(tasks, "tasks cannot be null");
@@ -74,6 +81,52 @@ public final class TenantScopedInMemoryTaskAssignmentRepository
                 assignments.put(key, assignment);
             }
             return assignment;
+        });
+    }
+
+    @Override
+    public CompletionStage<TaskAssignment> saveIdempotently(
+            TenantId tenantId, UUID idempotencyKey, TaskAssignment assignment) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(idempotencyKey, "idempotencyKey cannot be null");
+        Objects.requireNonNull(assignment, "assignment cannot be null");
+        return tasks.findById(tenantId, assignment.taskId()).thenApply(found -> {
+            ProjectTask task = requireTask(found);
+            if (!task.projectId().equals(assignment.projectId())) {
+                throw new IllegalArgumentException("Assigned task must belong to the assignment project in the same tenant");
+            }
+            Intent intent = new Intent(assignment.taskId(), assignment.projectId(), assignment.resourceType(),
+                    assignment.resourceId(), assignment.role(), assignment.plannedHours());
+            synchronized (this) {
+                CommandKey key = new CommandKey(tenantId, idempotencyKey);
+                CommandResult previous = commandResults.get(key);
+                if (previous != null) {
+                    if (!previous.intent().equals(intent)) {
+                        throw new IllegalArgumentException("Idempotency key was already used for a different assignment intent");
+                    }
+                    return previous.assignment();
+                }
+                AssignmentKey assignmentKey = new AssignmentKey(tenantId, assignment.id());
+                if (assignments.containsKey(assignmentKey)) {
+                    throw new IllegalArgumentException("Assignment id already exists");
+                }
+                if (assignment.status() == AssignmentStatus.ASSIGNED) {
+                    boolean duplicate = assignments.entrySet().stream()
+                            .filter(entry -> entry.getKey().tenantId().equals(tenantId))
+                            .map(Map.Entry::getValue)
+                            .anyMatch(existing -> existing.status() == AssignmentStatus.ASSIGNED
+                                    && existing.taskId().equals(assignment.taskId())
+                                    && existing.resourceType() == assignment.resourceType()
+                                    && existing.resourceId().equals(assignment.resourceId())
+                                    && Objects.equals(existing.role(), assignment.role()));
+                    if (duplicate) {
+                        throw new IllegalArgumentException("The resource already has an active assignment for this task and role");
+                    }
+                }
+                assignments.put(assignmentKey, assignment);
+                commandResults.put(key, new CommandResult(intent, assignment));
+                return assignment;
+            }
         });
     }
 
