@@ -27,6 +27,7 @@ class TenantScopedInMemoryTaskDependencyRepositoryTest {
 
     private record Fixture(
             ProjectId projectId,
+            TenantScopedInMemoryProjectRepository projects,
             TenantScopedInMemoryProjectTaskRepository tasks,
             TenantScopedInMemoryTaskDependencyRepository dependencies) {}
 
@@ -108,6 +109,9 @@ class TenantScopedInMemoryTaskDependencyRepositoryTest {
                         .toCompletableFuture().join());
 
         var otherProjectId = ProjectId.generate();
+        f.projects().save(TENANT_A, Project.create(
+                otherProjectId, ProjectNumber.of("PRJ-OTHER"), "Other project",
+                ProjectType.CAPITAL_CIP, null)).toCompletableFuture().join();
         var otherTaskId = ProjectTaskId.newId();
         f.tasks().save(TENANT_A, task(otherTaskId, otherProjectId, "TSK-OTHER"))
                 .toCompletableFuture().join();
