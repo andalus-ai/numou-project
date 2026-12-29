@@ -10,7 +10,6 @@ import tech.kayys.numou.project.spi.port.TenantScopedProjectTaskRepository;
 import tech.kayys.numou.project.spi.port.TenantScopedTaskDependencyRepository;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -72,11 +71,12 @@ public final class TenantScopedInMemoryTaskDependencyRepository
      * visited-set bounded, so malformed legacy graphs cannot recurse forever.
      */
     private void validateEdge(TenantId tenantId, TaskDependency candidate) {
-        for (var existing : dependencies.values()) {
-            if (existing.projectId().equals(candidate.projectId())
+        for (var entry : dependencies.entrySet()) {
+            var existing = entry.getValue();
+            if (entry.getKey().tenantId().equals(tenantId)
+                    && existing.projectId().equals(candidate.projectId())
                     && existing.predecessorTaskId().equals(candidate.predecessorTaskId())
-                    && existing.successorTaskId().equals(candidate.successorTaskId())
-                    && dependencies.containsKey(new DependencyKey(tenantId, existing.id()))) {
+                    && existing.successorTaskId().equals(candidate.successorTaskId())) {
                 throw new IllegalArgumentException("Task dependency already exists");
             }
         }
