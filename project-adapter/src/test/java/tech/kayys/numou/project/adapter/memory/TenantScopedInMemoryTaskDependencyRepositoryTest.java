@@ -41,7 +41,7 @@ class TenantScopedInMemoryTaskDependencyRepositoryTest {
         projects.save(TENANT_A, Project.create(
                 projectId, ProjectNumber.of("PRJ-DEP"), "Dependency project",
                 ProjectType.CAPITAL_CIP, null)).toCompletableFuture().join();
-        return new Fixture(projectId, tasks,
+        return new Fixture(projectId, projects, tasks,
                 new TenantScopedInMemoryTaskDependencyRepository(tasks));
     }
 
