@@ -33,7 +33,7 @@ class ResourceAssignmentEligibilityContractTest {
     void blankRoleIsNormalizedToAbsent() {
         var request = new ResourceAssignmentEligibilityRequest(
                 TenantId.of(UUID.randomUUID()),
-                UUID.randomUUID(),
+                "actor-123",
                 ProjectId.generate(),
                 ProjectTaskId.newId(),
                 ResourceType.TEAM,
