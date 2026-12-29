@@ -123,4 +123,48 @@ class TenantScopedInMemoryTaskAssignmentRepositoryTest {
                 assignment(f.projectId(), ProjectTaskId.newId(), UUID.randomUUID(), "Contributor"))
                 .toCompletableFuture().join());
     }
+
+    @Test
+    void idempotentRetryReturnsOriginalAssignmentAndDoesNotDuplicate() {
+        var f = fixture();
+        var taskId = ProjectTaskId.newId();
+        f.tasks().save(TENANT_A, task(taskId, f.projectId())).toCompletableFuture().join();
+        var key = UUID.randomUUID();
+        var resourceId = UUID.randomUUID();
+        var first = assignment(f.projectId(), taskId, resourceId, "Reviewer");
+        var retry = assignment(f.projectId(), taskId, resourceId, "Reviewer");
+
+        var saved = f.assignments().saveIdempotently(TENANT_A, key, first).toCompletableFuture().join();
+        var replayed = f.assignments().saveIdempotently(TENANT_A, key, retry).toCompletableFuture().join();
+
+        assertSame(saved, replayed);
+        assertEquals(1, f.assignments().findByTaskId(TENANT_A, taskId).toCompletableFuture().join().size());
+    }
+
+    @Test
+    void idempotencyKeyCannotBeReusedForDifferentIntent() {
+        var f = fixture();
+        var taskId = ProjectTaskId.newId();
+        f.tasks().save(TENANT_A, task(taskId, f.projectId())).toCompletableFuture().join();
+        var key = UUID.randomUUID();
+        f.assignments().saveIdempotently(TENANT_A, key,
+                assignment(f.projectId(), taskId, UUID.randomUUID(), "Reviewer")).toCompletableFuture().join();
+
+        assertThrows(IllegalArgumentException.class, () -> f.assignments().saveIdempotently(TENANT_A, key,
+                assignment(f.projectId(), taskId, UUID.randomUUID(), "Approver")).toCompletableFuture().join());
+    }
+
+    @Test
+    void idempotencyKeysAreTenantScoped() {
+        var f = fixture();
+        var taskId = ProjectTaskId.newId();
+        f.tasks().save(TENANT_A, task(taskId, f.projectId())).toCompletableFuture().join();
+        var key = UUID.randomUUID();
+        var assignmentA = assignment(f.projectId(), taskId, UUID.randomUUID(), "Reviewer");
+        f.assignments().saveIdempotently(TENANT_A, key, assignmentA).toCompletableFuture().join();
+
+        assertThrows(IllegalArgumentException.class, () -> f.assignments().saveIdempotently(TENANT_B, key,
+                assignment(f.projectId(), taskId, UUID.randomUUID(), "Reviewer")).toCompletableFuture().join());
+    }
+
 }
