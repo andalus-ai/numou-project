@@ -10,7 +10,9 @@ import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityDeci
 import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityRequest;
 import tech.kayys.numou.project.spi.assignment.TaskAssignmentIdempotencyLookup;
 import tech.kayys.numou.project.spi.assignment.TaskAssignmentIntent;
+import tech.kayys.numou.project.spi.assignment.TaskAssignmentAuthorizationRequest;
 import tech.kayys.numou.project.spi.port.ResourceAssignmentEligibilityPort;
+import tech.kayys.numou.project.spi.port.TaskAssignmentAuthorizationPort;
 import tech.kayys.numou.project.spi.port.TenantScopedProjectTaskRepository;
 import tech.kayys.numou.project.spi.port.TenantScopedTaskAssignmentRepository;
 import java.util.Objects;
@@ -22,14 +24,16 @@ public final class AssignTaskResourceService {
     private final ExecutionContextProvider executionContext;
     private final TenantScopedProjectTaskRepository tasks;
     private final ResourceAssignmentEligibilityPort eligibility;
+    private final TaskAssignmentAuthorizationPort authorization;
     private final TenantScopedTaskAssignmentRepository assignments;
 
     public AssignTaskResourceService(ExecutionContextProvider executionContext,
             TenantScopedProjectTaskRepository tasks, ResourceAssignmentEligibilityPort eligibility,
-            TenantScopedTaskAssignmentRepository assignments) {
+            TaskAssignmentAuthorizationPort authorization, TenantScopedTaskAssignmentRepository assignments) {
         this.executionContext = Objects.requireNonNull(executionContext);
         this.tasks = Objects.requireNonNull(tasks);
         this.eligibility = Objects.requireNonNull(eligibility);
+        this.authorization = Objects.requireNonNull(authorization);
         this.assignments = Objects.requireNonNull(assignments);
     }
 
@@ -42,17 +46,35 @@ public final class AssignTaskResourceService {
         if ("anonymous".equals(actorId))
             return failed("ACTOR_CONTEXT_REQUIRED", "A trusted actor is required to assign a resource");
 
-        return tasks.findById(tenantId, command.taskId()).thenCompose(found -> {
-            var task = found.orElseThrow(() -> ApplicationError.of("PROJECT_TASK_NOT_FOUND",
-                    "Task is not available in the active tenant").toException());
-            if (!task.projectId().equals(command.projectId()))
-                throw ApplicationError.of("PROJECT_TASK_OWNERSHIP_MISMATCH",
-                        "Task does not belong to the requested project").toException();
+        TaskAssignmentAuthorizationRequest authorizationRequest =
+                new TaskAssignmentAuthorizationRequest(tenantId, actorId, command.projectId(), command.taskId());
+        CompletionStage<Boolean> authorizationStage;
+        try {
+            authorizationStage = Objects.requireNonNull(authorization.authorize(authorizationRequest));
+        } catch (RuntimeException failure) {
+            return failed("TASK_ASSIGNMENT_AUTHORIZATION_UNAVAILABLE",
+                    "Task assignment authorization could not be verified");
+        }
+        return authorizationStage.handle((allowed, failure) -> {
+            if (failure != null || allowed == null)
+                throw ApplicationError.of("TASK_ASSIGNMENT_AUTHORIZATION_UNAVAILABLE",
+                        "Task assignment authorization could not be verified").toException();
+            return allowed;
+        }).thenCompose(allowed -> {
+            if (!allowed)
+                return failed("TASK_ASSIGNMENT_FORBIDDEN", "Actor is not authorized to assign resources to this task");
+            return tasks.findById(tenantId, command.taskId()).thenCompose(found -> {
+                var task = found.orElseThrow(() -> ApplicationError.of("PROJECT_TASK_NOT_FOUND",
+                        "Task is not available in the active tenant").toException());
+                if (!task.projectId().equals(command.projectId()))
+                    throw ApplicationError.of("PROJECT_TASK_OWNERSHIP_MISMATCH",
+                            "Task does not belong to the requested project").toException();
 
-            TaskAssignmentIntent intent = new TaskAssignmentIntent(command.projectId(), command.taskId(),
-                    command.resourceType(), command.resourceId(), command.role(), command.plannedHours());
-            return assignments.findIdempotency(tenantId, command.idempotencyKey(), intent)
-                    .thenCompose(lookup -> resolveLookup(lookup, tenantId, actorId, command));
+                TaskAssignmentIntent intent = new TaskAssignmentIntent(command.projectId(), command.taskId(),
+                        command.resourceType(), command.resourceId(), command.role(), command.plannedHours());
+                return assignments.findIdempotency(tenantId, command.idempotencyKey(), intent)
+                        .thenCompose(lookup -> resolveLookup(lookup, tenantId, actorId, command));
+            });
         });
     }
 
