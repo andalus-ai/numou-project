@@ -26,14 +26,15 @@ Task deletion and historical assignment retention need an explicit lifecycle
 policy; this change does not silently choose cascade semantics.
 
 ## Eligibility boundary
-Eligibility remains an owner-context check before assignment persistence. A
-retry may re-evaluate eligibility; idempotency guarantees the assignment result,
-not a cached eligibility decision. Eligibility and persistence are not a
-distributed transaction. Owner-side revalidation is required where the business
-process demands stronger guarantees.
+Eligibility remains an owner-context check before the first assignment commit.
+M18 adds a tenant-scoped receipt lookup after current actor/task authorization and
+before eligibility. A confirmed replay returns the committed assignment without
+re-running eligibility; a new command still requires owner-side eligibility.
+Eligibility and persistence are not a distributed transaction. See
+M18-ASSIGNMENT-TRANSACTION-BOUNDARIES.md for the transaction and concurrency contract.
 
 ## Limitations
-The in-memory implementation is for tests/local development only. No relational
-adapter, schema migration, distributed lock, outbox, or production idempotency
-retention/expiry policy is added. Production adapters must define retention and
+The in-memory implementation is for tests/local development only. No relational adapter, schema migration, distributed lock, outbox, or production
+idempotency retention/expiry policy is added. The M18 contract specifies the
+required future database behavior but does not claim it is implemented. Production adapters must define retention and
 protect keys from unbounded growth.
