@@ -14,6 +14,8 @@ import tech.kayys.numou.project.domain.task.TaskAssignmentId;
 import tech.kayys.numou.project.domain.task.TaskNumber;
 import tech.kayys.numou.project.domain.task.TaskPriority;
 import tech.kayys.numou.project.domain.task.TaskType;
+import tech.kayys.numou.project.spi.assignment.TaskAssignmentIdempotencyLookup;
+import tech.kayys.numou.project.spi.assignment.TaskAssignmentIntent;
 
 import java.util.UUID;
 
@@ -137,6 +139,16 @@ class TenantScopedInMemoryTaskAssignmentRepositoryTest {
         var saved = f.assignments().saveIdempotently(TENANT_A, key, first).toCompletableFuture().join();
         var replayed = f.assignments().saveIdempotently(TENANT_A, key, retry).toCompletableFuture().join();
 
+        var intent = new TaskAssignmentIntent(f.projectId(), taskId, ResourceType.EMPLOYEE,
+                resourceId, "Reviewer", 8.0);
+        var lookup = f.assignments().findIdempotency(TENANT_A, key, intent).toCompletableFuture().join();
+        var conflict = f.assignments().findIdempotency(TENANT_A, key,
+                new TaskAssignmentIntent(f.projectId(), taskId, ResourceType.EMPLOYEE,
+                        UUID.randomUUID(), "Reviewer", 8.0)).toCompletableFuture().join();
+
+        assertEquals(TaskAssignmentIdempotencyLookup.Status.REPLAY, lookup.status());
+        assertSame(saved, lookup.assignment().orElseThrow());
+        assertEquals(TaskAssignmentIdempotencyLookup.Status.CONFLICT, conflict.status());
         assertSame(saved, replayed);
         assertEquals(1, f.assignments().findByTaskId(TENANT_A, taskId).toCompletableFuture().join().size());
     }
