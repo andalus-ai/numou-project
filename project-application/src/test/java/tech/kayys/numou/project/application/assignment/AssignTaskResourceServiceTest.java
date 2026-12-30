@@ -127,13 +127,37 @@ class AssignTaskResourceServiceTest {
         assertTrue(assignmentStore.saved.isEmpty());
     }
 
+    @Test
+    void unauthorizedActorCannotReceiveAnIdempotentReplay() {
+        TenantId tenant = TenantId.of(UUID.randomUUID());
+        ProjectId projectId = ProjectId.generate();
+        ProjectTask task = task(projectId);
+        var taskStore = new TaskStore(task);
+        var assignmentStore = new AssignmentStore(taskStore);
+        var original = TaskAssignment.assign(TaskAssignmentId.newId(), projectId, task.id(),
+                ResourceType.EMPLOYEE, UUID.randomUUID(), "Reviewer", 4.0);
+        assignmentStore.lookup = TaskAssignmentIdempotencyLookup.replay(original);
+        ExecutionContext context = ExecutionContext.builder()
+                .tenantId(tenant).actorId(ActorId.of("trusted-actor-7")).build();
+        var service = new AssignTaskResourceService(() -> context, taskStore,
+                request -> CompletableFuture.completedFuture(ResourceAssignmentEligibilityDecision.eligible()),
+                request -> CompletableFuture.completedFuture(false), assignmentStore);
+
+        assertThrows(CompletionException.class,
+                () -> service.assign(new AssignTaskResourceCommand(UUID.randomUUID(), projectId, task.id(),
+                        ResourceType.EMPLOYEE, original.resourceId(), "Reviewer", 4.0))
+                        .toCompletableFuture().join());
+        assertTrue(assignmentStore.saved.isEmpty());
+    }
+
     private static AssignTaskResourceService service(
             TenantId tenant, String actor, TaskStore tasks,
             ResourceAssignmentEligibilityPort eligibility, AssignmentStore assignments) {
         ExecutionContext context = ExecutionContext.builder()
                 .tenantId(tenant).actorId(ActorId.of(actor)).build();
         ExecutionContextProvider provider = () -> context;
-        return new AssignTaskResourceService(provider, tasks, eligibility, assignments);
+        return new AssignTaskResourceService(provider, tasks, eligibility,
+                request -> CompletableFuture.completedFuture(true), assignments);
     }
 
     private static AssignTaskResourceCommand command(ProjectId projectId, ProjectTaskId taskId) {
