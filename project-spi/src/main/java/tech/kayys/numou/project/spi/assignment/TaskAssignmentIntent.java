@@ -17,5 +17,6 @@ public record TaskAssignmentIntent(ProjectId projectId, ProjectTaskId taskId, Re
         if (role != null && role.isBlank()) role = null;
         if (plannedHours != null && (!Double.isFinite(plannedHours) || plannedHours < 0))
             throw new IllegalArgumentException("plannedHours must be finite and non-negative");
+        if (plannedHours != null && plannedHours == 0d) plannedHours = 0d;
     }
 }
