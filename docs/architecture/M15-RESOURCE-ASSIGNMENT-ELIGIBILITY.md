@@ -57,3 +57,10 @@ tenant, actor, correlation, and causation context. Apply bounded timeouts,
 idempotent read semantics, circuit breaking where appropriate, and explicit
 handling for `UNAVAILABLE`. Revalidate at the authoritative write boundary
 when resource eligibility can change between check and assignment.
+
+
+## M18 boundary clarification
+Actor authorization to assign resources within a Project/task is handled by the
+separate TaskAssignmentAuthorizationPort. ResourceAssignmentEligibilityPort
+remains responsible for resource-owner facts such as resource existence,
+tenant membership, assignability, and resource-side policy. Both fail closed.
