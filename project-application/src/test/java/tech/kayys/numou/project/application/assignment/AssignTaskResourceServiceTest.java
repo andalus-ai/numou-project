@@ -8,7 +8,7 @@ import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import tech.kayys.numou.project.domain.project.ProjectId;
 import tech.kayys.numou.project.domain.task.*;
 import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityDecision;
-import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityRequest;
+import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityRequest;\nimport tech.kayys.numou.project.spi.assignment.TaskAssignmentIdempotencyLookup;\nimport tech.kayys.numou.project.spi.assignment.TaskAssignmentIntent;
 import tech.kayys.numou.project.spi.port.*;
 
 import java.util.*;
@@ -77,6 +77,54 @@ class AssignTaskResourceServiceTest {
         assertTrue(assignmentStore.saved.isEmpty());
     }
 
+
+    @Test
+    void retryReturnsStoredAssignmentWithoutCallingEligibilityAgain() {
+        TenantId tenant = TenantId.of(UUID.randomUUID());
+        ProjectId projectId = ProjectId.generate();
+        ProjectTask task = task(projectId);
+        var taskStore = new TaskStore(task);
+        var assignmentStore = new AssignmentStore(taskStore);
+        var original = TaskAssignment.assign(TaskAssignmentId.newId(), projectId, task.id(),
+                ResourceType.EMPLOYEE, UUID.randomUUID(), "Reviewer", 4.0);
+        assignmentStore.lookup = TaskAssignmentIdempotencyLookup.replay(original);
+        boolean[] eligibilityCalled = {false};
+        ResourceAssignmentEligibilityPort eligibility = request -> {
+            eligibilityCalled[0] = true;
+            return CompletableFuture.failedFuture(new IllegalStateException("provider should not be called"));
+        };
+        var service = service(tenant, "trusted-actor-7", taskStore, eligibility, assignmentStore);
+        var command = new AssignTaskResourceCommand(UUID.randomUUID(), projectId, task.id(),
+                ResourceType.EMPLOYEE, original.resourceId(), "Reviewer", 4.0);
+
+        var result = service.assign(command).toCompletableFuture().join();
+
+        assertSame(original, result);
+        assertFalse(eligibilityCalled[0]);
+        assertTrue(assignmentStore.saved.isEmpty());
+    }
+
+    @Test
+    void reusedKeyWithDifferentIntentIsRejectedBeforeEligibility() {
+        TenantId tenant = TenantId.of(UUID.randomUUID());
+        ProjectId projectId = ProjectId.generate();
+        ProjectTask task = task(projectId);
+        var taskStore = new TaskStore(task);
+        var assignmentStore = new AssignmentStore(taskStore);
+        assignmentStore.lookup = TaskAssignmentIdempotencyLookup.conflict();
+        boolean[] eligibilityCalled = {false};
+        ResourceAssignmentEligibilityPort eligibility = request -> {
+            eligibilityCalled[0] = true;
+            return CompletableFuture.completedFuture(ResourceAssignmentEligibilityDecision.eligible());
+        };
+        var service = service(tenant, "trusted-actor-7", taskStore, eligibility, assignmentStore);
+
+        assertThrows(CompletionException.class,
+                () -> service.assign(command(projectId, task.id())).toCompletableFuture().join());
+        assertFalse(eligibilityCalled[0]);
+        assertTrue(assignmentStore.saved.isEmpty());
+    }
+
     private static AssignTaskResourceService service(
             TenantId tenant, String actor, TaskStore tasks,
             ResourceAssignmentEligibilityPort eligibility, AssignmentStore assignments) {
@@ -119,9 +167,9 @@ class AssignTaskResourceServiceTest {
 
     private static final class AssignmentStore implements TenantScopedTaskAssignmentRepository {
         private final TaskStore tasks;
-        private final List<TaskAssignment> saved = new ArrayList<>();
+        private final List<TaskAssignment> saved = new ArrayList<>();\n        private TaskAssignmentIdempotencyLookup lookup = TaskAssignmentIdempotencyLookup.absent();
         private AssignmentStore(TaskStore tasks) { this.tasks = tasks; }
-        @Override public CompletionStage<TaskAssignment> save(TenantId tenant, TaskAssignment assignment) {
+        @Override public CompletionStage<TaskAssignmentIdempotencyLookup> findIdempotency(\n                TenantId tenant, UUID key, TaskAssignmentIntent intent) {\n            return CompletableFuture.completedFuture(lookup);\n        }\n        @Override public CompletionStage<TaskAssignment> save(TenantId tenant, TaskAssignment assignment) {
             saved.add(assignment);
             return CompletableFuture.completedFuture(assignment);
         }
