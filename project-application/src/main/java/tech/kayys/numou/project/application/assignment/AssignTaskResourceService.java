@@ -8,6 +8,8 @@ import tech.kayys.numou.project.domain.task.TaskAssignment;
 import tech.kayys.numou.project.domain.task.TaskAssignmentId;
 import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityDecision;
 import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityRequest;
+import tech.kayys.numou.project.spi.assignment.TaskAssignmentIdempotencyLookup;
+import tech.kayys.numou.project.spi.assignment.TaskAssignmentIntent;
 import tech.kayys.numou.project.spi.port.ResourceAssignmentEligibilityPort;
 import tech.kayys.numou.project.spi.port.TenantScopedProjectTaskRepository;
 import tech.kayys.numou.project.spi.port.TenantScopedTaskAssignmentRepository;
@@ -15,7 +17,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
-/** Coordinates tenant-scoped task ownership, resource eligibility and idempotent persistence. */
+/** Coordinates tenant-scoped task ownership, retry resolution, eligibility and persistence. */
 public final class AssignTaskResourceService {
     private final ExecutionContextProvider executionContext;
     private final TenantScopedProjectTaskRepository tasks;
@@ -47,29 +49,43 @@ public final class AssignTaskResourceService {
                 throw ApplicationError.of("PROJECT_TASK_OWNERSHIP_MISMATCH",
                         "Task does not belong to the requested project").toException();
 
-            var request = new ResourceAssignmentEligibilityRequest(tenantId, actorId, command.projectId(),
-                    command.taskId(), command.resourceType(), command.resourceId(), command.role());
-            CompletionStage<ResourceAssignmentEligibilityDecision> stage;
-            try {
-                stage = Objects.requireNonNull(eligibility.evaluate(request));
-            } catch (RuntimeException failure) {
+            TaskAssignmentIntent intent = new TaskAssignmentIntent(command.projectId(), command.taskId(),
+                    command.resourceType(), command.resourceId(), command.role(), command.plannedHours());
+            return assignments.findIdempotency(tenantId, command.idempotencyKey(), intent)
+                    .thenCompose(lookup -> resolveLookup(lookup, tenantId, actorId, command));
+        });
+    }
+
+    private CompletionStage<TaskAssignment> resolveLookup(TaskAssignmentIdempotencyLookup lookup,
+            TenantId tenantId, String actorId, AssignTaskResourceCommand command) {
+        if (lookup.status() == TaskAssignmentIdempotencyLookup.Status.REPLAY)
+            return CompletableFuture.completedFuture(lookup.assignment().orElseThrow());
+        if (lookup.status() == TaskAssignmentIdempotencyLookup.Status.CONFLICT)
+            return failed("IDEMPOTENCY_KEY_REUSED",
+                    "The idempotency key was already used for a different assignment intent");
+
+        var request = new ResourceAssignmentEligibilityRequest(tenantId, actorId, command.projectId(),
+                command.taskId(), command.resourceType(), command.resourceId(), command.role());
+        CompletionStage<ResourceAssignmentEligibilityDecision> stage;
+        try {
+            stage = Objects.requireNonNull(eligibility.evaluate(request));
+        } catch (RuntimeException failure) {
+            return failed("RESOURCE_ELIGIBILITY_UNAVAILABLE", "Resource eligibility could not be verified");
+        }
+        return stage.handle((decision, failure) -> {
+            if (failure != null || decision == null)
+                throw ApplicationError.of("RESOURCE_ELIGIBILITY_UNAVAILABLE",
+                        "Resource eligibility could not be verified").toException();
+            return decision;
+        }).thenCompose(decision -> {
+            if (decision.status() == ResourceAssignmentEligibilityDecision.Status.INELIGIBLE)
+                return failed("RESOURCE_NOT_ELIGIBLE", "Resource is not eligible for this task");
+            if (decision.status() == ResourceAssignmentEligibilityDecision.Status.UNAVAILABLE)
                 return failed("RESOURCE_ELIGIBILITY_UNAVAILABLE", "Resource eligibility could not be verified");
-            }
-            return stage.handle((decision, failure) -> {
-                if (failure != null || decision == null)
-                    throw ApplicationError.of("RESOURCE_ELIGIBILITY_UNAVAILABLE",
-                            "Resource eligibility could not be verified").toException();
-                return decision;
-            }).thenCompose(decision -> {
-                if (decision.status() == ResourceAssignmentEligibilityDecision.Status.INELIGIBLE)
-                    return failed("RESOURCE_NOT_ELIGIBLE", "Resource is not eligible for this task");
-                if (decision.status() == ResourceAssignmentEligibilityDecision.Status.UNAVAILABLE)
-                    return failed("RESOURCE_ELIGIBILITY_UNAVAILABLE", "Resource eligibility could not be verified");
-                TaskAssignment assignment = TaskAssignment.assign(TaskAssignmentId.newId(), command.projectId(),
-                        command.taskId(), command.resourceType(), command.resourceId(), command.role(),
-                        command.plannedHours());
-                return assignments.saveIdempotently(tenantId, command.idempotencyKey(), assignment);
-            });
+            TaskAssignment assignment = TaskAssignment.assign(TaskAssignmentId.newId(), command.projectId(),
+                    command.taskId(), command.resourceType(), command.resourceId(), command.role(),
+                    command.plannedHours());
+            return assignments.saveIdempotently(tenantId, command.idempotencyKey(), assignment);
         });
     }
 
