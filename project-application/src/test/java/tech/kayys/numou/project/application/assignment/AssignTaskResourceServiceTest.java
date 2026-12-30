@@ -8,7 +8,9 @@ import tech.kayys.numou.foundation.domain.tenant.TenantId;
 import tech.kayys.numou.project.domain.project.ProjectId;
 import tech.kayys.numou.project.domain.task.*;
 import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityDecision;
-import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityRequest;\nimport tech.kayys.numou.project.spi.assignment.TaskAssignmentIdempotencyLookup;\nimport tech.kayys.numou.project.spi.assignment.TaskAssignmentIntent;
+import tech.kayys.numou.project.spi.assignment.ResourceAssignmentEligibilityRequest;
+import tech.kayys.numou.project.spi.assignment.TaskAssignmentIdempotencyLookup;
+import tech.kayys.numou.project.spi.assignment.TaskAssignmentIntent;
 import tech.kayys.numou.project.spi.port.*;
 
 import java.util.*;
@@ -167,9 +169,14 @@ class AssignTaskResourceServiceTest {
 
     private static final class AssignmentStore implements TenantScopedTaskAssignmentRepository {
         private final TaskStore tasks;
-        private final List<TaskAssignment> saved = new ArrayList<>();\n        private TaskAssignmentIdempotencyLookup lookup = TaskAssignmentIdempotencyLookup.absent();
+        private final List<TaskAssignment> saved = new ArrayList<>();
+        private TaskAssignmentIdempotencyLookup lookup = TaskAssignmentIdempotencyLookup.absent();
         private AssignmentStore(TaskStore tasks) { this.tasks = tasks; }
-        @Override public CompletionStage<TaskAssignmentIdempotencyLookup> findIdempotency(\n                TenantId tenant, UUID key, TaskAssignmentIntent intent) {\n            return CompletableFuture.completedFuture(lookup);\n        }\n        @Override public CompletionStage<TaskAssignment> save(TenantId tenant, TaskAssignment assignment) {
+        @Override public CompletionStage<TaskAssignmentIdempotencyLookup> findIdempotency(
+                TenantId tenant, UUID key, TaskAssignmentIntent intent) {
+            return CompletableFuture.completedFuture(lookup);
+        }
+        @Override public CompletionStage<TaskAssignment> save(TenantId tenant, TaskAssignment assignment) {
             saved.add(assignment);
             return CompletableFuture.completedFuture(assignment);
         }
