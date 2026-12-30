@@ -16,9 +16,11 @@ migration, or database constraint has been shipped.
 1. Resolve tenant and actor only from the trusted Foundation execution context.
    Reject anonymous actors. Never accept tenant or actor identity from the
    command payload.
-2. Resolve the task using the tenant-scoped task repository and verify that it
-   belongs to the requested Project. Perform the caller's current authorization
-   check before returning any prior result.
+2. Call TaskAssignmentAuthorizationPort with the trusted tenant/actor and
+   project/task references. Fail closed on denial or provider failure. Then
+   resolve the task using the tenant-scoped task repository and verify that it
+   belongs to the requested Project. This authorization check runs on every
+   request, including a replay.
 3. Build the canonical TaskAssignmentIntent from project, task, resource type,
    resource ID, normalized role, and planned hours.
 4. Call findIdempotency(tenantId, key, intent):
@@ -130,7 +132,8 @@ whether a conflicting row belongs to another tenant.
 
 ## Adapter and module boundary
 
-- The SPI owns the tenant-explicit receipt lookup and atomic save contract.
+- The SPI owns the tenant-explicit receipt lookup, actor authorization port,
+  and atomic save contract. Authorization is separate from resource eligibility.
 - The in-memory adapter is test/local-only and synchronizes within one process;
   it is not evidence of cross-process atomicity or durability.
 - A future relational adapter belongs in the persistence infrastructure selected
